@@ -163,6 +163,8 @@ main.wrap{padding-block:4px calc(96px + env(safe-area-inset-bottom,0px))}
 .s-main b{font-size:19px;font-weight:700;line-height:1.2}
 .s-meta{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 .c-when{margin:14px 0 4px}
+.day-chips{padding-block:4px 2px}
+.day-chips .chip{padding:0 13px;min-width:44px;justify-content:center}
 .s-fixe{color:var(--accent-2,var(--accent));font-weight:650}
 .s-ex{font-size:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .s-note{font-size:13px;color:var(--muted);font-style:italic}
@@ -944,10 +946,14 @@ function parsePlanning(values,today){
     var row=values[r]||[],wk=String(row[0]==null?'':row[0]).trim(),dates=String(row[1]==null?'':row[1]).trim();
     var mw=/^S\s*(\d{1,2})$/i.exec(wk),md=/(\d{1,2})\s*\/\s*(\d{1,2})/.exec(dates);
     if(!mw||!md)continue;
-    var next=values[r+1]||[],start=nearestDate(+md[1],+md[2],today);
+    var next=values[r+1]||[],start=nearestDate(+md[1],+md[2],today),hr=values[r+2]||[];
+    var hasH=/^HEURES$/i.test(String(hr[1]==null?'':hr[1]).trim());
     for(var c=0;c<7;c++){
       var a=String(row[2+c]==null?'':row[2+c]).trim(),b=String(next[2+c]==null?'':next[2+c]).trim();
-      out[iso(addDays(start,c))]={semaine:+mw[1],creneaux:[a||'?',b||'?']};
+      var doc={semaine:+mw[1],creneaux:[a||'?',b||'?']};
+      var hm_=hasH?/^(\d{1,2}):(\d{2})$/.exec(String(hr[2+c]==null?'':hr[2+c]).trim()):null;
+      if(hm_)doc.heures=(+hm_[1])*60+(+hm_[2]);
+      out[iso(addDays(start,c))]=doc;
     }
   }
   return out;
@@ -984,7 +990,7 @@ async function syncPlanning(){
   S.syncStarted=true;S.sync={state:'running'};refresh();
   try{
     var parsed=await fetchSheet(id),ps=[];
-    Object.keys(parsed).forEach(function(k){var cur=S.planning[k],nv=parsed[k];if(!cur||JSON.stringify(cur.creneaux)!==JSON.stringify(nv.creneaux)||cur.semaine!==nv.semaine)ps.push(persist('planning',k,nv));});
+    Object.keys(parsed).forEach(function(k){var cur=S.planning[k],nv=parsed[k];if(!cur||JSON.stringify(cur.creneaux)!==JSON.stringify(nv.creneaux)||cur.semaine!==nv.semaine||cur.heures!==nv.heures)ps.push(persist('planning',k,nv));});
     ps.push(persist('meta','planning',{lu:new Date().toISOString(),source:'Google Sheets'}));
     await Promise.all(ps);
     S.sync={state:'ok',at:Date.now()};
@@ -1011,7 +1017,7 @@ function connect(){
       refresh();
     });
   });
-  setTimeout(function(){migrerCardioDimanche();syncPlanning();cloudStartup();},400);
+  setTimeout(function(){migrerCardioDimanche();migrerSemaineType();syncPlanning();cloudStartup();},400);
 }
 
 /* Réglages : lien du tableur, sauvegarde, installation */
@@ -1030,9 +1036,10 @@ function renderSettings(){
    +'<div class="sheet-scroll">'
    +cloudBlockHtml(imp)+'<section class="set-block"><h3>Sauvegarde fichier</h3><p class="hint">'+(CLOUD.url?'En plus de la copie en ligne, tu peux exporter un fichier, par exemple pour passer sur un autre téléphone.':'Tes données sont enregistrées <b>uniquement sur ce téléphone</b>. Exporte-les de temps en temps, ou active la sauvegarde en ligne ci-dessus.')+'</p><p class="hint">Dernière sauvegarde : '+(le?esc(dLong(iso(new Date(le))).toLowerCase())+' à '+hm(le):'jamais')+'</p>'
    +'<div class="row"><button class="btn primary grow" data-act="st-export">Exporter</button><label class="btn ghost grow" for="st-import">Importer</label><input id="st-import" type="file" accept="application/json,.json" hidden></div>'+(IMP&&IMP.drive?'':imp)+'</section>'
+   +'<section class="set-block"><h3>Jours de séance</h3><p class="hint">Les jours où Grind peut placer tes séances, s’ils sont « Salle » dans ton planning. S’il y a plus de jours que de séances, celui où tu travailles le plus reste libre. Les séances à jour fixe (Cardio le dimanche) ne dépendent pas de ce réglage.</p><div class="chips day-chips" role="group" aria-label="Jours de séance">'+JC.map(function(c,i){return '<button class="chip" data-act="st-jour" data-wd="'+i+'" aria-pressed="'+(joursSeance().indexOf(i)>=0)+'" aria-label="'+JOURS[i]+'">'+c.charAt(0)+c.slice(1).toLowerCase()+'</button>';}).join('')+'</div></section>'
    +'<section class="set-block"><h3>Planning Google</h3><p class="hint">Le lien de ton tableur, partagé « tous ceux qui ont le lien ». L’appli le relit à chaque ouverture.</p><label class="sr" for="st-sheet">Lien du tableur</label><input id="st-sheet" class="search" value="'+esc(link)+'" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off" inputmode="url"><button class="btn ghost" data-act="st-sheet-save">Enregistrer et relire</button></section>'
    +(installEvt&&!isStandalone()?'<section class="set-block"><h3>Installer</h3><p class="hint">Ajoute Grind sur ton écran d’accueil, comme une vraie appli.</p><button class="btn primary" data-act="st-install">Installer l’appli</button></section>':'')
-   +'<section class="set-block"><h3>À propos</h3><p class="hint">Grind · version 2.2. Fonctionne hors connexion ; la lecture du planning et la sauvegarde en ligne ont besoin d’Internet.</p></section>'
+   +'<section class="set-block"><h3>À propos</h3><p class="hint">Grind · version 2.3. Fonctionne hors connexion ; la lecture du planning et la sauvegarde en ligne ont besoin d’Internet.</p></section>'
    +'</div>';
 }
 /* Sauvegarde en ligne : le script Google de l'utilisateur range une copie dans son Drive.
@@ -1175,6 +1182,13 @@ function migrerCardioDimanche(){
   var body=Object.assign({},S.seances[c.id],{jourFixe:6});
   persist('seances',c.id,body);persist('meta','migr',Object.assign({},S.meta.migr||{},{cardioDimanche:true}));renderMain();
 }
+function migrerSemaineType(){
+  if(S.loading||(S.meta.migr&&S.meta.migr.semaineType))return;
+  if(!Object.keys(S.seances).length)return;
+  var cfg=S.meta.config||{};
+  if(!Array.isArray(cfg.joursSeance))persist('meta','config',Object.assign({},cfg,{joursSeance:[0,1,2,3,4]}));
+  persist('meta','migr',Object.assign({},S.meta.migr||{},{semaineType:true}));renderMain();
+}
 function applyImport(){
   if(!IMP)return;
   var d=IMP.data,nb=IMP.nb,clean={};IMP=null;
@@ -1182,7 +1196,7 @@ function applyImport(){
   if(!S.db.replace(clean)){toast('Pas assez de place sur le téléphone pour importer.');return;}
   rebuildHist();closeSheet();S.sync={state:'idle'};
   toast('Données importées : '+nb.s+' séance'+(nb.s>1?'s':'')+', '+nb.h+' faite'+(nb.h>1?'s':''));
-  migrerCardioDimanche();renderMain();syncPlanning();
+  migrerCardioDimanche();migrerSemaineType();renderMain();syncPlanning();
 }
 
 /* Graphiques */
@@ -1417,27 +1431,37 @@ function planSport(k){var p=S.planning[k];return !!(p&&Array.isArray(p.creneaux)
 function manualOf(k){var j=S.jours[k];return j&&j.seanceId&&S.seances[j.seanceId]?j.seanceId:null;}
 function isFixe(s){return !!s&&typeof s.jourFixe==='number'&&s.jourFixe>=0&&s.jourFixe<=6;}
 function fixedMap(){var m={};sortedSeances().forEach(function(s){if(isFixe(s)&&m[s.jourFixe]==null)m[s.jourFixe]=s.id;});return m;}
-/* Rotation : chaque jour « Salle » à venir prend la séance suivante dans l'ordre de l'onglet Séances,
-   en partant de la dernière séance faite. Un choix manuel pour un jour devient le nouveau point de départ.
-   Une séance à jour fixe (ex. Cardio le dimanche) sort de la rotation : elle est prévue chaque semaine ce jour-là,
-   planning ou pas, et ce jour-là n'avance pas la rotation. */
+/* Rotation à la semaine. Chaque semaine (lundi → dimanche), les séances hors jour fixe se placent dans l'ordre
+   de l'onglet Séances sur les jours « Salle » du planning, seulement les jours de semaine cochés dans les Réglages.
+   S'il y a plus de jours que de séances, les jours où tu travailles le plus restent libres.
+   Une séance faite ou choisie à la main recale la suite. Les séances à jour fixe (ex. Cardio le dimanche) sont
+   prévues chaque semaine ce jour-là, planning ou pas. Une séance non placée dans la semaine n'est pas reportée. */
+function joursSeance(){var j=S.meta.config&&S.meta.config.joursSeance;return Array.isArray(j)?j:[0,1,2,3,4,5,6];}
+function slotMinutes(v){var m=/^(\d{1,2})\s*H\s*(\d{0,2})\s*-\s*(\d{1,2})\s*H\s*(\d{0,2})$/i.exec(String(v||'').trim());if(!m)return 0;var a=(+m[1])*60+(+m[2]||0),b=(+m[3])*60+(+m[4]||0);if(b<=a)b+=1440;return b-a;}
+function dayMinutes(k){var p=S.planning[k];if(!p)return 0;if(typeof p.heures==='number')return p.heures;return (p.creneaux||[]).reduce(function(a,v){return a+slotMinutes(v);},0);}
 function rotation(endK){
-  var res={},all=sortedSeances(),fixed=fixedMap(),order=all.filter(function(s){return !isFixe(s);}).map(function(s){return s.id;}),n=order.length,today=iso(new Date());
+  var res={},all=sortedSeances(),fixed=fixedMap(),order=all.filter(function(s){return !isFixe(s);}).map(function(s){return s.id;}),n=order.length,today=iso(new Date()),jours=joursSeance();
   if((!n&&!Object.keys(fixed).length)||endK<today)return res;
-  var ptr=-1;
-  for(var a=0;a<S.hist.length;a++){var h=S.hist[a];if(h.date<=today&&order.indexOf(h.seanceId)>=0){ptr=order.indexOf(h.seanceId);break;}}
-  var d=parseIso(today);
-  for(var g=0;g<800;g++){
-    var k=iso(d);if(k>endK)break;
-    var j=S.jours[k],man=manualOf(k);
-    var done=S.hist.some(function(x){return x.date===k;});
-    if(!done&&!(j&&j.aucune)){
-      var fx=fixed[wdIdx(d)];
-      if(man){var mi=order.indexOf(man);if(mi>=0)ptr=mi;res[k]={seanceId:man,auto:false};}
-      else if(fx!=null){res[k]={seanceId:fx,auto:true,fixe:true};}
-      else if(n&&planSport(k)){ptr=(ptr+1)%n;res[k]={seanceId:order[ptr],auto:true};}
+  var doneOn=function(k){return S.hist.filter(function(h){return h.date===k;});};
+  for(var wk=mondayOf(parseIso(today));iso(wk)<=endK;wk=addDays(wk,7)){
+    var days=[];for(var i=0;i<7;i++)days.push(addDays(wk,i));
+    var cand=days.filter(function(d){var k=iso(d),wd=wdIdx(d),j=S.jours[k];return jours.indexOf(wd)>=0&&fixed[wd]==null&&planSport(k)&&!(j&&j.aucune);});
+    var extra=cand.length-n;
+    if(extra>0){
+      var libres=cand.filter(function(d){var k=iso(d);return !manualOf(k)&&!doneOn(k).length;})
+        .sort(function(a,b){return (dayMinutes(iso(b))-dayMinutes(iso(a)))||(b-a);}).slice(0,extra);
+      cand=cand.filter(function(d){return libres.indexOf(d)<0;});
     }
-    d=addDays(d,1);
+    var ptr=-1;
+    days.forEach(function(d){
+      var k=iso(d),wd=wdIdx(d),man=manualOf(k),j=S.jours[k],dn=doneOn(k),plan=null;
+      if(dn.length){dn.forEach(function(h){var x=order.indexOf(h.seanceId);if(x>ptr)ptr=x;});}
+      else if(j&&j.aucune){}
+      else if(man){var mi=order.indexOf(man);if(mi>=0)ptr=mi;plan={seanceId:man,auto:false};}
+      else if(fixed[wd]!=null){plan={seanceId:fixed[wd],auto:true,fixe:true};}
+      else if(cand.indexOf(d)>=0&&ptr+1<n){ptr++;plan={seanceId:order[ptr],auto:true};}
+      if(plan&&k>=today&&k<=endK)res[k]=plan;
+    });
   }
   return res;
 }
@@ -1490,7 +1514,8 @@ function weekHtml(){
     else if(!(st.state==='error'&&!st.action))act='<button class="sync-btn" data-act="sync">'+svg(IC.refresh,15)+' '+(st.state==='error'&&st.label?esc(st.label):'Relire')+'</button>';
   }
   var fxs=sortedSeances().filter(isFixe),fxTxt=fxs.map(function(s){return '« '+s.nom+' » chaque '+JOURS[s.jourFixe].toLowerCase();}).join(', ');
-  var rotNote=Object.keys(rot).some(function(k){return rot[k].auto;})?'Rotation : les jours « Salle » suivent l’ordre de l’onglet Séances, à partir de la dernière séance faite.'+(fxTxt?' Hors rotation : '+fxTxt+'.':''):'';
+  var jsTxt=joursSeance().length<7?' du '+joursSeance().map(function(i){return JC[i].toLowerCase()+'.';}).join(', ').replace(/, ([^,]*)$/,' et $1'):'';
+  var rotNote=Object.keys(rot).some(function(k){return rot[k].auto;})?'Chaque semaine, tes séances suivent l’ordre de l’onglet Séances sur les jours « Salle »'+jsTxt+'. Jour en trop : celui où tu travailles le plus reste libre.'+(fxTxt?' Hors rotation : '+fxTxt+'.':''):'';
   var syncRow='<div class="sync-row"><p class="src'+(warn?' warn':'')+'">'+esc(src)+'</p>'+act+'</div>';
   return '<div class="week-nav"><button class="icon-btn" data-act="w-prev" aria-label="Semaine précédente">'+svg(IC.left)+'</button><div class="wk"><span class="eyebrow">Semaine '+isoWeek(mon)+(cur?' · en cours':'')+'</span><h1>'+esc(weekLabel(mon))+'</h1>'+(cur?'':'<button class="wk-back" data-act="w-today">Revenir à cette semaine</button>')+'</div><button class="icon-btn" data-act="w-next" aria-label="Semaine suivante">'+svg(IC.right)+'</button></div>'
    +'<div class="wk-sum">'+(plates?'<div class="plates" aria-hidden="true">'+plates+'</div>':'')+'<span class="sum-txt">'+sumTxt+'</span></div>'
@@ -1902,6 +1927,7 @@ document.addEventListener('click',function(e){
     case 'cloud-retry':cloudPush(true);break;
     case 'st-imp-ok':applyImport();break;
     case 'st-imp-no':IMP=null;renderSettings();break;
+    case 'st-jour':{var wd=+b.dataset.wd,cur=joursSeance().slice(),ix=cur.indexOf(wd);if(ix>=0)cur.splice(ix,1);else cur.push(wd);cur.sort();persist('meta','config',Object.assign({},S.meta.config||{},{joursSeance:cur}));renderSettings();renderMain();break;}
     case 'st-sheet-save':{var sv=$('#st-sheet').value,sid=sheetIdOf(sv);if(sv.trim()&&!sid){toast('Lien de tableur non reconnu.');break;}persist('meta','config',Object.assign({},S.meta.config||{},{sheetId:sid}));closeSheet();S.sync={state:'idle'};syncPlanning();break;}
     case 'st-install':if(installEvt){installEvt.prompt();installEvt.userChoice.then(function(){installEvt=null;if(ui.sheet==='settings')renderSettings();});}break;
     case 'bk-dismiss':S.dismissBackup=true;renderMain();break;
