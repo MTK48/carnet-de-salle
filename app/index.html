@@ -344,6 +344,10 @@ main.wrap{padding-block:4px calc(96px + env(safe-area-inset-bottom,0px))}
 .set-block .search{width:100%}
 .imp-confirm{display:grid;gap:10px;width:100%;padding:12px;border-radius:12px;background:var(--amber-soft);border:1px solid rgba(255,184,107,.35)}
 .imp-confirm p{margin:0;font-size:14px}
+.cloud-st{margin:0;font-size:13px;font-weight:600;color:var(--ok)}
+.cloud-st.err{color:var(--amber)}
+.cloud-st.busy{color:var(--muted)}
+.set-block .link-btn{margin-top:0}
 
 /* Graphiques */
 .chart{position:relative;margin-top:8px;touch-action:pan-y}
@@ -912,7 +916,7 @@ function makeLocalDB(KEY){
   try{store=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){store={};}
   function snap(c){var m=store[c]||{};return {docs:Object.keys(m).map(function(id){var d=m[id];return {id:id,exists:true,data:function(){return d;}};}),metadata:{fromCache:false,hasPendingWrites:false}};}
   function emit(c){(subs[c]||[]).forEach(function(cb){try{cb(snap(c));}catch(e){console.error(e);}});}
-  function save(){try{localStorage.setItem(KEY,JSON.stringify(store));return true;}catch(e){return false;}}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(store));}catch(e){return false;}try{cloudMark();}catch(e){}return true;}
   function split(p){var a=String(p).split('/');return {c:a.slice(0,-1).join('/'),id:a[a.length-1]};}
   return {
     collection:function(c){return {
@@ -1005,7 +1009,7 @@ function connect(){
       refresh();
     });
   });
-  setTimeout(function(){syncPlanning();},400);
+  setTimeout(function(){syncPlanning();cloudStartup();},400);
 }
 
 /* Réglages : lien du tableur, sauvegarde, installation */
@@ -1018,16 +1022,127 @@ function openSettings(){IMP=null;showSheet('settings');renderSettings();}
 function renderSettings(){
   var cfg=S.meta.config||{},le=lastExport();
   var link=cfg.sheetId?'https://docs.google.com/spreadsheets/d/'+cfg.sheetId+'/edit':'';
-  var imp=IMP?'<div class="imp-confirm"><p>Remplacer toutes tes données actuelles par celles du fichier ? Il contient <b>'+IMP.nb.s+' séance'+(IMP.nb.s>1?'s':'')+'</b>, <b>'+IMP.nb.h+' séance'+(IMP.nb.h>1?'s':'')+' faite'+(IMP.nb.h>1?'s':'')+'</b> et <b>'+IMP.nb.c+' pesée'+(IMP.nb.c>1?'s':'')+'</b>.</p><div class="row"><button class="btn ghost grow" data-act="st-imp-no">Annuler</button><button class="btn primary grow" data-act="st-imp-ok">Remplacer</button></div></div>':'';
+  var imp=IMP?'<div class="imp-confirm"><p>Remplacer toutes tes données actuelles par '+(IMP.drive?'ta sauvegarde Drive'+(typeof IMP.drive==='string'?' du '+esc(dLong(iso(new Date(IMP.drive))).toLowerCase()):'')+' ? Elle contient':'celles du fichier ? Il contient')+' <b>'+IMP.nb.s+' séance'+(IMP.nb.s>1?'s':'')+'</b>, <b>'+IMP.nb.h+' séance'+(IMP.nb.h>1?'s':'')+' faite'+(IMP.nb.h>1?'s':'')+'</b> et <b>'+IMP.nb.c+' pesée'+(IMP.nb.c>1?'s':'')+'</b>.</p><div class="row"><button class="btn ghost grow" data-act="st-imp-no">Annuler</button><button class="btn primary grow" data-act="st-imp-ok">Remplacer</button></div></div>':'';
   $('#sheet').setAttribute('aria-label','Réglages');
   $('#sheet').innerHTML='<div class="sheet-head"><div class="grip" aria-hidden="true"></div><div class="sh-title"><h2>Réglages</h2><button class="icon-btn" data-act="sheet-close" aria-label="Fermer">'+svg(IC.x)+'</button></div></div>'
    +'<div class="sheet-scroll">'
-   +'<section class="set-block"><h3>Sauvegarde</h3><p class="hint">Tes données sont enregistrées <b>uniquement sur ce téléphone</b>. Exporte-les de temps en temps : le fichier te permet de tout retrouver, ou de passer sur un autre téléphone.</p><p class="hint">Dernière sauvegarde : '+(le?esc(dLong(iso(new Date(le))).toLowerCase())+' à '+hm(le):'jamais')+'</p>'
-   +'<div class="row"><button class="btn primary grow" data-act="st-export">Exporter</button><label class="btn ghost grow" for="st-import">Importer</label><input id="st-import" type="file" accept="application/json,.json" hidden></div>'+imp+'</section>'
+   +cloudBlockHtml(imp)+'<section class="set-block"><h3>Sauvegarde fichier</h3><p class="hint">'+(CLOUD.url?'En plus de la copie en ligne, tu peux exporter un fichier, par exemple pour passer sur un autre téléphone.':'Tes données sont enregistrées <b>uniquement sur ce téléphone</b>. Exporte-les de temps en temps, ou active la sauvegarde en ligne ci-dessus.')+'</p><p class="hint">Dernière sauvegarde : '+(le?esc(dLong(iso(new Date(le))).toLowerCase())+' à '+hm(le):'jamais')+'</p>'
+   +'<div class="row"><button class="btn primary grow" data-act="st-export">Exporter</button><label class="btn ghost grow" for="st-import">Importer</label><input id="st-import" type="file" accept="application/json,.json" hidden></div>'+(IMP&&IMP.drive?'':imp)+'</section>'
    +'<section class="set-block"><h3>Planning Google</h3><p class="hint">Le lien de ton tableur, partagé « tous ceux qui ont le lien ». L’appli le relit à chaque ouverture.</p><label class="sr" for="st-sheet">Lien du tableur</label><input id="st-sheet" class="search" value="'+esc(link)+'" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off" inputmode="url"><button class="btn ghost" data-act="st-sheet-save">Enregistrer et relire</button></section>'
    +(installEvt&&!isStandalone()?'<section class="set-block"><h3>Installer</h3><p class="hint">Ajoute Grind sur ton écran d’accueil, comme une vraie appli.</p><button class="btn primary" data-act="st-install">Installer l’appli</button></section>':'')
-   +'<section class="set-block"><h3>À propos</h3><p class="hint">Grind · version 2. Fonctionne hors connexion ; seule la lecture du planning a besoin d’Internet.</p></section>'
+   +'<section class="set-block"><h3>À propos</h3><p class="hint">Grind · version 2.1. Fonctionne hors connexion ; la lecture du planning et la sauvegarde en ligne ont besoin d’Internet.</p></section>'
    +'</div>';
+}
+/* Sauvegarde en ligne : le script Google de l'utilisateur range une copie dans son Drive.
+   Réglage gardé à part des données, pour survivre à un import. Jamais d'envoi d'une appli vide. */
+var CLOUD={url:'',last:null,lastErr:null,errSince:null,dirty:false,busy:false,again:false,t:null,found:null,choice:null};
+function cloudLoad(){try{var o=JSON.parse(localStorage.getItem('grind-cloud')||'{}')||{};CLOUD.url=o.url||'';CLOUD.last=o.last||null;CLOUD.lastErr=o.lastErr||null;CLOUD.errSince=o.errSince||null;CLOUD.dirty=!!o.dirty;}catch(e){}}
+function cloudSave(){try{localStorage.setItem('grind-cloud',JSON.stringify({url:CLOUD.url,last:CLOUD.last,lastErr:CLOUD.lastErr,errSince:CLOUD.errSince,dirty:CLOUD.dirty}));}catch(e){}}
+function cloudUrlOk(v){return /^https:\/\/script\.google\.com\/[^\s]+\/exec$/.test(String(v||'').trim());}
+function countOf(d){var n=function(c){return d&&d[c]&&typeof d[c]==='object'?Object.keys(d[c]).length:0;};return {s:n('seances'),h:n('historique'),c:n('corps')};}
+function isEmptyNb(nb){return !nb.s&&!nb.h&&!nb.c;}
+function cloudErrMsg(e){
+  if(e&&e.grind)return e.grind;
+  if(!navigator.onLine)return 'Pas de connexion : nouvel essai plus tard.';
+  return 'Le lien ne répond pas. Vérifie le déploiement du script (« Qui a accès : Tout le monde »).';
+}
+async function cloudReq(url,body){
+  var opt=body?{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),redirect:'follow',cache:'no-store'}:{redirect:'follow',cache:'no-store'};
+  var r=await fetch(url,opt),j;
+  if(!r.ok)throw {grind:'Le script Google a répondu par une erreur ('+r.status+').'};
+  try{j=await r.json();}catch(e){throw {grind:'Le lien ne renvoie pas une sauvegarde Grind. Vérifie « Qui a accès : Tout le monde ».'};}
+  if(!j||j.ok!==true)throw {grind:(j&&j.erreur)||'Réponse inattendue du script.'};
+  return j;
+}
+function cloudGet(url,action){return cloudReq(url+(url.indexOf('?')<0?'?':'&')+'action='+action);}
+function cloudRefreshUI(){if(ui.sheet==='settings')renderSettings();refresh();}
+function cloudMark(){
+  if(!CLOUD.url)return;
+  CLOUD.dirty=true;cloudSave();
+  clearTimeout(CLOUD.t);CLOUD.t=setTimeout(function(){cloudPush(false);},4000);
+}
+async function cloudPush(manual){
+  if(!CLOUD.url)return false;
+  if(CLOUD.busy){CLOUD.again=true;return false;}
+  clearTimeout(CLOUD.t);
+  var dump=S.db.dump(),nb=countOf(dump);
+  if(isEmptyNb(nb)){if(manual)toast('Rien à sauvegarder : l’appli est vide.');return false;}
+  CLOUD.busy=true;cloudRefreshUI();
+  var ok=false;
+  try{
+    await cloudReq(CLOUD.url,{action:'save',sauvegarde:{app:'carnet-de-salle',format:1,exporteLe:new Date().toISOString(),data:dump}});
+    CLOUD.last=new Date().toISOString();CLOUD.lastErr=null;CLOUD.errSince=null;CLOUD.dirty=false;ok=true;
+    if(manual)toast('Sauvegardé dans ton Drive');
+  }catch(e){
+    CLOUD.lastErr=cloudErrMsg(e);if(!CLOUD.errSince)CLOUD.errSince=new Date().toISOString();
+    if(manual)toast(CLOUD.lastErr);
+  }finally{CLOUD.busy=false;cloudSave();cloudRefreshUI();}
+  if(CLOUD.again){CLOUD.again=false;cloudMark();}
+  return ok;
+}
+async function cloudConnect(){
+  var v=(($('#st-cloud')||{}).value||'').trim();
+  if(!cloudUrlOk(v)){toast('Lien non reconnu : copie l’adresse complète, qui finit par /exec.');return;}
+  CLOUD.busy=true;CLOUD.choice=null;renderSettings();
+  try{
+    var res=await cloudGet(v,'ping');
+    if(res.app!=='grind-sauvegarde')throw {grind:'Ce lien n’est pas le script de sauvegarde de Grind.'};
+    CLOUD.url=v;CLOUD.lastErr=null;CLOUD.errSince=null;CLOUD.busy=false;cloudSave();
+    var loc=countOf(S.db.dump()),dr=res.derniere;
+    if(isEmptyNb(loc)){
+      if(dr){toast('Connecté. Sauvegarde trouvée dans ton Drive.');await cloudRestore();}
+      else{toast('Connecté. La première copie partira dès que tu auras des données.');renderSettings();}
+    }else if(dr&&!isEmptyNb(dr.nb)){
+      CLOUD.choice=dr;renderSettings();
+    }else{
+      toast('Connecté à ton Drive');await cloudPush(true);
+    }
+  }catch(e){CLOUD.busy=false;toast(cloudErrMsg(e));renderSettings();}
+}
+async function cloudRestore(){
+  if(!CLOUD.url)return;
+  CLOUD.busy=true;CLOUD.choice=null;cloudRefreshUI();
+  try{
+    var res=await cloudGet(CLOUD.url,'load');
+    if(!res.sauvegarde||!res.sauvegarde.data){toast('Aucune sauvegarde dans ton Drive pour l’instant.');return;}
+    var d=res.sauvegarde.data;
+    IMP={data:d,nb:countOf(d),drive:res.le||true};
+    var has=Object.keys(S.seances).length||S.hist.length||Object.keys(S.corps).length;
+    if(!has){CLOUD.busy=false;applyImport();}
+  }catch(e){toast(cloudErrMsg(e));}
+  finally{CLOUD.busy=false;CLOUD.found=null;cloudRefreshUI();}
+}
+function cloudOff(){CLOUD.url='';CLOUD.last=null;CLOUD.lastErr=null;CLOUD.errSince=null;CLOUD.dirty=false;CLOUD.choice=null;CLOUD.found=null;clearTimeout(CLOUD.t);cloudSave();renderSettings();refresh();toast('Sauvegarde en ligne déconnectée');}
+async function cloudStartup(){
+  if(!CLOUD.url)return;
+  if(S.loading){setTimeout(cloudStartup,300);return;}
+  if(isEmptyNb(countOf(S.db.dump()))){
+    try{var res=await cloudGet(CLOUD.url,'ping');if(res.derniere&&!isEmptyNb(res.derniere.nb)){CLOUD.found=res.derniere;refresh();}}catch(e){}
+    return;
+  }
+  if(CLOUD.dirty||!CLOUD.last||Date.now()-new Date(CLOUD.last).getTime()>24*36e5)cloudPush(false);
+}
+function cloudStatusHtml(){
+  if(CLOUD.busy)return '<p class="cloud-st busy">Envoi en cours…</p>';
+  if(CLOUD.lastErr)return '<p class="cloud-st err">'+esc(CLOUD.lastErr)+'</p>';
+  if(CLOUD.last)return '<p class="cloud-st">Dernière copie dans ton Drive : '+esc(dLong(iso(new Date(CLOUD.last))).toLowerCase())+' à '+hm(CLOUD.last)+'</p>';
+  return '<p class="cloud-st busy">Pas encore de copie envoyée.</p>';
+}
+function cloudBlockHtml(imp){
+  var h='<section class="set-block"><h3>Sauvegarde en ligne</h3>';
+  if(!CLOUD.url){
+    return h+'<p class="hint">Grind peut envoyer une copie de tes données dans ton <b>Google Drive</b> après chaque changement. Colle ici le lien de ton script Google de sauvegarde (il finit par <b>/exec</b>).</p>'
+      +'<label class="sr" for="st-cloud">Lien du script de sauvegarde</label><input id="st-cloud" class="search" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" inputmode="url"'+(CLOUD.busy?' disabled':'')+'>'
+      +'<button class="btn primary" data-act="st-cloud-save"'+(CLOUD.busy?' disabled':'')+'>'+(CLOUD.busy?'Connexion…':'Connecter')+'</button></section>';
+  }
+  h+='<p class="hint">Connectée à ton Google Drive (dossier « Grind – sauvegardes »). Une copie part après chaque changement ; une appli vide n’envoie jamais rien.</p>'+cloudStatusHtml();
+  if(CLOUD.choice){
+    var c=CLOUD.choice,nb=c.nb;
+    h+='<div class="imp-confirm"><p>Ton Drive contient déjà une sauvegarde du <b>'+esc(dLong(iso(new Date(c.le))).toLowerCase())+'</b> ('+nb.s+' séance'+(nb.s>1?'s':'')+', '+nb.h+' faite'+(nb.h>1?'s':'')+'). Laquelle garder ?</p><div class="row"><button class="btn ghost grow" data-act="st-cloud-keep-drive">Celle du Drive</button><button class="btn primary grow" data-act="st-cloud-keep-phone">Ce téléphone</button></div></div>';
+  }
+  if(IMP&&IMP.drive)h+=imp;
+  return h+'<div class="row"><button class="btn primary grow" data-act="st-cloud-push"'+(CLOUD.busy?' disabled':'')+'>Sauvegarder</button><button class="btn ghost grow" data-act="st-cloud-restore"'+(CLOUD.busy?' disabled':'')+'>Restaurer</button></div>'
+    +'<button class="link-btn" data-act="st-cloud-off">Déconnecter</button></section>';
 }
 function doExport(){
   var data={app:'carnet-de-salle',format:1,exporteLe:new Date().toISOString(),data:S.db.dump()};
@@ -1263,9 +1378,10 @@ function showSheet(k){ui.sheet=k;$('#sheet-wrap').hidden=false;lock();}
 function closeSheet(){ui.sheet=null;PK=null;CH=null;$('#sheet-wrap').hidden=true;$('#sheet').innerHTML='';lock();}
 
 function bannerHtml(){
-  if(!S.loading&&!Object.keys(S.seances).length&&!S.hist.length&&!Object.keys(S.corps).length)return '<div class="banner backup"><div><b>Bienvenue dans Grind</b><span>Récupère tes séances et ton historique : Réglages, puis Importer le fichier de sauvegarde.</span></div><div class="bk-btns"><button class="btn primary sm" data-act="settings">Importer</button></div></div>';
+  if(!S.loading&&!Object.keys(S.seances).length&&!S.hist.length&&!Object.keys(S.corps).length){if(CLOUD.found)return '<div class="banner backup"><div><b>Sauvegarde trouvée dans ton Drive</b><span>Copie du '+esc(dShort(iso(new Date(CLOUD.found.le))))+' : '+CLOUD.found.nb.s+' séance'+(CLOUD.found.nb.s>1?'s':'')+', '+CLOUD.found.nb.h+' faite'+(CLOUD.found.nb.h>1?'s':'')+'.</span></div><div class="bk-btns"><button class="btn primary sm" data-act="cloud-restore">Restaurer</button></div></div>';return '<div class="banner backup"><div><b>Bienvenue dans Grind</b><span>Récupère tes séances et ton historique : Réglages, puis Sauvegarde en ligne ou Importer un fichier.</span></div><div class="bk-btns"><button class="btn primary sm" data-act="settings">Réglages</button></div></div>';}
   var le=lastExport();
-  if(!S.dismissBackup&&S.hist.length&&(!le||Date.now()-new Date(le).getTime()>14*864e5))return '<div class="banner backup"><div><b>Pense à sauvegarder</b><span>'+(le?'Dernière sauvegarde le '+esc(dShort(iso(new Date(le)))):'Aucune sauvegarde pour l’instant')+' : tes données ne sont que sur ce téléphone.</span></div><div class="bk-btns"><button class="btn primary sm" data-act="st-export">Exporter</button><button class="mini" data-act="bk-dismiss" aria-label="Plus tard">'+svg(IC.x,16)+'</button></div></div>';
+  if(CLOUD.url&&!S.dismissBackup&&CLOUD.lastErr&&CLOUD.errSince&&Date.now()-new Date(CLOUD.errSince).getTime()>2*864e5)return '<div class="banner backup"><div><b>La sauvegarde en ligne ne passe plus</b><span>Depuis le '+esc(dShort(iso(new Date(CLOUD.errSince))))+' : '+esc(CLOUD.lastErr)+'</span></div><div class="bk-btns"><button class="btn primary sm" data-act="cloud-retry">Réessayer</button><button class="mini" data-act="bk-dismiss" aria-label="Plus tard">'+svg(IC.x,16)+'</button></div></div>';
+  if(!CLOUD.url&&!S.dismissBackup&&S.hist.length&&(!le||Date.now()-new Date(le).getTime()>14*864e5))return '<div class="banner backup"><div><b>Pense à sauvegarder</b><span>'+(le?'Dernière sauvegarde le '+esc(dShort(iso(new Date(le)))):'Aucune sauvegarde pour l’instant')+' : tes données ne sont que sur ce téléphone.</span></div><div class="bk-btns"><button class="btn primary sm" data-act="st-export">Exporter</button><button class="mini" data-act="bk-dismiss" aria-label="Plus tard">'+svg(IC.x,16)+'</button></div></div>';
   var d=R||readDraft();
   if(d&&ui.screen!=='run')return '<div class="banner run"><div><b>Séance en cours</b><span>'+esc(d.nom)+' · commencée à '+hm(d.debut)+'</span></div><button class="btn primary sm" data-act="r-resume">Reprendre</button></div>';
   if(S.slow)return '<div class="banner">Tes données ne sont pas encore chargées : la connexion est lente. Elles apparaîtront dès qu’elle revient.</div>';
@@ -1758,6 +1874,14 @@ document.addEventListener('click',function(e){
     case 'recap-toggle':S.recapOpen=!(S.recapOpen!==false);try{localStorage.setItem('carnet-recap',S.recapOpen?'1':'0');}catch(e){}renderMain();break;
     case 'settings':openSettings();break;
     case 'st-export':doExport();break;
+    case 'st-cloud-save':cloudConnect();break;
+    case 'st-cloud-push':cloudPush(true);break;
+    case 'st-cloud-restore':cloudRestore();break;
+    case 'st-cloud-off':cloudOff();break;
+    case 'st-cloud-keep-drive':cloudRestore();break;
+    case 'st-cloud-keep-phone':CLOUD.choice=null;cloudPush(true);break;
+    case 'cloud-restore':cloudRestore();break;
+    case 'cloud-retry':cloudPush(true);break;
     case 'st-imp-ok':applyImport();break;
     case 'st-imp-no':IMP=null;renderSettings();break;
     case 'st-sheet-save':{var sv=$('#st-sheet').value,sid=sheetIdOf(sv);if(sv.trim()&&!sid){toast('Lien de tableur non reconnu.');break;}persist('meta','config',Object.assign({},S.meta.config||{},{sheetId:sid}));closeSheet();S.sync={state:'idle'};syncPlanning();break;}
@@ -1860,16 +1984,18 @@ document.addEventListener('input',onField);
 document.addEventListener('change',function(e){if(e.target.tagName==='SELECT')onField(e);if(e.target.id==='st-import'&&e.target.files&&e.target.files[0]){readImport(e.target.files[0]);e.target.value='';}if(e.target.id==='cp-date'){S.cpDate=e.target.value||null;renderMain();}});
 document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;if(ui.sheet)closeSheet();else if(ui.screen==='composer'){C=null;closeScreen();}else if(ui.screen==='hedit'){H=null;closeScreen();}});
 document.addEventListener('visibilitychange',function(){
-  if(document.visibilityState!=='visible')return;
+  if(document.visibilityState!=='visible'){if(CLOUD.url&&CLOUD.dirty)cloudPush(false);return;}
+  if(CLOUD.url&&CLOUD.dirty&&!CLOUD.busy)cloudPush(false);
   if(R&&ui.screen==='run')keepAwake();
   if(S.syncStarted&&S.sync.state!=='running'&&(!S.sync.at||Date.now()-S.sync.at>10*60000))syncPlanning();
 });
-window.addEventListener('online',function(){flushPending();});
+window.addEventListener('online',function(){flushPending();if(CLOUD.url&&(CLOUD.dirty||CLOUD.lastErr))cloudPush(false);});
 
 /* Démarrage */
 var now=new Date();
 $('#top-date').textContent=J3[wdIdx(now)]+' '+now.getDate()+' '+MOIS[now.getMonth()];
 try{S.recapOpen=localStorage.getItem('carnet-recap')!=='0';}catch(e){S.recapOpen=true;}
+cloudLoad();
 R=readDraft();
 rebuildHist();
 renderMain();
