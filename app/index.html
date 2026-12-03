@@ -1340,13 +1340,13 @@ function deriveBody(p,mg,tailleCm){var o={},h=tailleCm?tailleCm/100:null;if(p!=n
 function r1(v){return v==null?'—':fmtN(Math.round(v*10)/10);}
 function corpsHtml(){
   var prof=S.meta.profil||{},taille=num(prof.taille),E=corpsEntries(),today=iso(new Date());
-  var date=S.cpDate||today,cur=S.corps[date]||{};
+  var date=S.cpDate||today,cur=S.corps[date]||{},dr=S.cpDraft&&S.cpDraft.date===date?S.cpDraft:null;
   var head='<div class="sec-head"><h1>Corps</h1>'+(taille&&!S.cpEditTaille?'<button class="sync-btn" data-act="cp-taille-edit">Taille '+fmtN(taille)+' cm</button>':'')+'</div>';
   var tailleCard=(!taille||S.cpEditTaille)?'<div class="card cp-taille"><label class="field" for="cp-taille"><span>Ta taille</span><div class="suffix wide"><input id="cp-taille" inputmode="decimal" value="'+(taille?esc(fmtN(taille)):'')+'" placeholder="178" autocomplete="off"><i>cm</i></div></label><button class="btn primary" data-act="cp-taille-save">Enregistrer</button><p class="hint">Une seule fois : elle sert à calculer ton IMC et ton FFMI.</p></div>':'';
   var form='<div class="card cp-form"><div class="cp-form-head"><span class="eyebrow">Pesée</span>'+(S.corps[date]?'<span class="pill">Déjà notée · modifiable</span>':'')+'</div><div class="cp-fields">'
     +'<label class="field" for="cp-date"><span>Jour</span><input id="cp-date" type="date" value="'+esc(date)+'" max="'+today+'"></label>'
-    +'<label class="field" for="cp-poids"><span>Poids</span><div class="suffix wide"><input id="cp-poids" inputmode="decimal" placeholder="—" value="'+(cur.poids!=null?esc(fmtN(cur.poids)):'')+'" autocomplete="off"><i>kg</i></div></label>'
-    +'<label class="field" for="cp-mg"><span>Masse grasse</span><div class="suffix"><input id="cp-mg" inputmode="decimal" placeholder="—" value="'+(cur.mg!=null?esc(fmtN(cur.mg)):'')+'" autocomplete="off"><i>%</i></div></label>'
+    +'<label class="field" for="cp-poids"><span>Poids</span><div class="suffix wide"><input id="cp-poids" inputmode="decimal" placeholder="—" value="'+(dr?esc(dr.poids):cur.poids!=null?esc(fmtN(cur.poids)):'')+'" autocomplete="off"><i>kg</i></div></label>'
+    +'<label class="field" for="cp-mg"><span>Masse grasse</span><div class="suffix"><input id="cp-mg" inputmode="decimal" placeholder="—" value="'+(dr?esc(dr.mg):cur.mg!=null?esc(fmtN(cur.mg)):'')+'" autocomplete="off"><i>%</i></div></label>'
     +'</div><button class="btn primary block" data-act="cp-save">Enregistrer la pesée</button></div>';
   if(!E.length)return head+tailleCard+form+'<div class="empty"><p>Note ta première pesée : tes courbes de poids, de masse grasse et de FFMI apparaîtront ici, avec une moyenne sur 7 jours pour lisser les variations de la balance.</p></div>';
   var lastD=E[E.length-1].date,firstD=E[0].date;
@@ -1386,12 +1386,16 @@ async function saveBody(){
   if(p!=null&&(p<30||p>300)){toast('Poids à vérifier : entre 30 et 300 kg.');return;}
   if(m!=null&&(m<2||m>70)){toast('Masse grasse à vérifier : entre 2 et 70 %.');return;}
   var ok=await persist('corps',d,{poids:p,mg:m,updatedAt:new Date().toISOString()});
-  if(ok){S.cpDate=null;toast('Pesée du '+dShort(d)+' enregistrée');renderMain();}
+  if(ok){S.cpDate=null;S.cpDraft=null;toast('Pesée du '+dShort(d)+' enregistrée');renderMain();}
 }
 
 /* Rendu */
 var raf=0;
-function refresh(){if(raf)return;raf=requestAnimationFrame(function(){raf=0;if(!S.dragging)renderMain();if(ui.sheet==='picker'&&PK)renderPickerList();if(ui.sheet==='choose'&&CH)renderChoose();});}
+/* Pendant la saisie dans un champ de l'écran principal, on ne le redessine pas (sinon le clavier se ferme) :
+   la mise à jour attend que tu quittes le champ. */
+function typingInMain(){var a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest&&a.closest('#main'));}
+function refresh(){if(raf)return;raf=requestAnimationFrame(function(){raf=0;if(!S.dragging){if(typingInMain())S.heldRender=true;else renderMain();}if(ui.sheet==='picker'&&PK)renderPickerList();if(ui.sheet==='choose'&&CH)renderChoose();});}
+document.addEventListener('focusout',function(e){if(!S.heldRender||!e.target.closest||!e.target.closest('#main'))return;setTimeout(function(){if(S.heldRender&&!typingInMain())refresh();},350);});
 var toastT=0;
 function toast(msg){var t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){t.hidden=true;},2800);}
 function lock(){document.body.classList.toggle('locked',!!(ui.screen||ui.sheet));}
@@ -1412,6 +1416,7 @@ function bannerHtml(){
   return '';
 }
 function renderMain(){
+  S.heldRender=false;
   $('#banner').innerHTML=bannerHtml();
   var m=$('#main');
   CHARTS={};if(S.tab!==S.lastTab){S.lastTab=S.tab;m.classList.add('anim');clearTimeout(S.animT);S.animT=setTimeout(function(){m.classList.remove('anim');},1300);}m.innerHTML=S.tab==='semaine'?weekHtml():S.tab==='seances'?seancesHtml():S.tab==='progression'?progHtml():S.tab==='corps'?corpsHtml():histHtml();
@@ -2004,6 +2009,7 @@ document.addEventListener('click',function(e){
 });
 function onField(e){
   var t=e.target;
+  if(t.id==='cp-poids'||t.id==='cp-mg'){S.cpDraft={date:($('#cp-date')||{}).value||'',poids:$('#cp-poids').value,mg:$('#cp-mg').value};return;}
   if(H){
     if(t.id==='he-nom'){H.nom=t.value;return;}
     if(t.id==='he-date'){H.date=t.value;return;}
