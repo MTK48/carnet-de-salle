@@ -202,12 +202,15 @@ main.wrap{padding-block:4px calc(96px + env(safe-area-inset-bottom,0px))}
 .h-set.skip{opacity:.5;text-decoration:line-through}
 
 /* Écrans plein format */
-.screen{position:fixed;inset:0;z-index:30;background:var(--bg);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column}
+.screen{position:fixed;inset:0;z-index:30;background:var(--bg);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;display:flex;flex-direction:column}
 .scr-top{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:12px;background:var(--bg);padding-top:calc(10px + env(safe-area-inset-top,0px));padding-bottom:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .scr-top .eyebrow{flex:1}
 .scr-body{flex:1 0 auto;width:100%;max-width:560px;margin:0 auto;padding-block:4px 28px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .scr-foot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding-block:12px calc(12px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .scr-foot .inner{max-width:560px;margin:0 auto;display:flex;gap:10px}
+.scr-foot .inner>.btn{flex:1 1 0;min-width:0;white-space:normal;text-align:center;line-height:1.15;padding-inline:12px}
+.scr-foot .inner>.btn.grow{flex-grow:1.5}
+.scr-foot .inner>.btn.confirm{flex-grow:2.2}
 .title-input{width:100%;border:0;border-bottom:2px solid var(--line);border-radius:0;background:transparent;font-family:var(--display);font-weight:800;font-size:38px;line-height:1.15;padding:6px 0 8px}
 .title-input:focus{outline:none;border-color:var(--accent)}
 .title-input::placeholder{color:var(--muted);opacity:.75}
@@ -1622,7 +1625,7 @@ function renderComposer(){
    +'<div class="stats" id="c-stats">'+statsHtml(C.items)+'</div>'
    +(n?'<ol class="c-items">'+C.items.map(function(it,i){return itemHtml(it,i,n);}).join('')+'</ol>':'<div class="empty-mini">Aucun exercice pour l’instant. Ajoute ceux de ta séance, puis règle les séries, les répétitions et la charge.</div>')
    +'<button class="btn-dashed" data-act="c-pick">'+svg(IC.plus,18)+' Ajouter des exercices</button></div>'
-   +'<div class="scr-foot"><div class="inner">'+(C.id?'<button class="btn ghost danger" data-act="c-del">'+(C.confirmDel?'Confirmer la suppression':'Supprimer')+'</button>':'')+'<button class="btn primary grow" data-act="c-save">Enregistrer</button></div></div>';
+   +'<div class="scr-foot"><div class="inner">'+(C.id?'<button class="btn ghost danger'+(C.confirmDel?' confirm':'')+'" data-act="c-del">'+(C.confirmDel?'Confirmer la suppression':'Supprimer')+'</button>':'')+'<button class="btn primary grow" data-act="c-save">Enregistrer</button></div></div>';
   el.scrollTop=st;
 }
 async function saveComposer(){
@@ -1773,7 +1776,7 @@ function renderRun(){
   el.innerHTML='<div class="scr-top"><button class="icon-btn" data-act="r-min" aria-label="Réduire la séance">'+svg(IC.chev)+'</button><div class="run-title"><span class="eyebrow">Séance en cours</span><b>'+esc(R.nom)+'</b></div><span class="clock" id="r-clock">'+elapsed()+'</span></div>'
    +'<div class="knurl" aria-hidden="true"></div>'
    +'<div class="scr-body"><div class="r-prog"><span id="r-prog-txt"></span><div class="bar"><i id="r-bar"></i></div></div>'+R.items.map(runItemHtml).join('')+'</div>'
-   +'<div class="scr-foot"><div class="inner"><button class="btn ghost" data-act="r-abandon" id="r-abandon">'+(R.confirmAbandon?'Abandonner sans enregistrer ?':'Abandonner')+'</button><button class="btn primary grow" data-act="r-finish" id="r-finish">'+(R.confirmEmpty?'Aucune série cochée : terminer ?':'Terminer la séance')+'</button></div></div>'
+   +'<div class="scr-foot"><div class="inner"><button class="btn ghost'+(R.confirmAbandon?' confirm':'')+'" data-act="r-abandon" id="r-abandon">'+(R.confirmAbandon?'Abandonner sans enregistrer ?':'Abandonner')+'</button><button class="btn primary grow" data-act="r-finish" id="r-finish">'+(R.confirmEmpty?'Aucune série cochée : terminer ?':'Terminer la séance')+'</button></div></div>'
    +'<div class="rest" id="r-rest" role="timer" hidden><span class="rest-l" id="r-rest-l">Repos</span><span class="rest-t" id="r-rest-t">0:00</span><button class="rest-b" data-act="rest-plus">+15 s</button><button class="rest-b" data-act="rest-skip">Passer</button><span class="rest-bar"><i id="r-rest-bar"></i></span></div>';
   el.scrollTop=st;updateProgress();updateRest();
 }
@@ -1820,7 +1823,7 @@ async function finishRun(){
   if(await p){pendingSet(pendingGet().filter(function(x){return x.id!==id;}));toast('Séance enregistrée · '+body.dureeMin+' min · '+fmtN(body.tonnage)+' kg');}
   else toast('Séance gardée sur ce téléphone : elle sera envoyée dès que la connexion revient.');
 }
-function abandonRun(){if(!R)return;if(!R.confirmAbandon){R.confirmAbandon=true;saveDraft();$('#r-abandon').textContent='Abandonner sans enregistrer ?';return;}endRun();renderMain();toast('Séance abandonnée');}
+function abandonRun(){if(!R)return;if(!R.confirmAbandon){R.confirmAbandon=true;saveDraft();var ab=$('#r-abandon');ab.textContent='Abandonner sans enregistrer ?';ab.classList.add('confirm');return;}endRun();renderMain();toast('Séance abandonnée');}
 
 /* Ordre des séances */
 async function saveOrder(ids){
