@@ -1901,6 +1901,8 @@ function renderHistEdit(){
 }
 async function saveHistEdit(){
   if(!H)return;
+  /* Relit les champs à l'écran : sur certains téléphones, le sélecteur de date ne signale le changement qu'à sa fermeture */
+  var fd=$('#he-date'),fu=$('#he-duree'),fn=$('#he-nom');if(fd&&fd.value)H.date=fd.value;if(fu)H.dureeMin=fu.value;if(fn)H.nom=fn.value;
   var done=0,ton=0;
   var items=H.items.map(function(it){var sets=it.sets.map(function(s){return outSet(s,it.unite);});sets.forEach(function(s){if(s.fait){done++;if(it.unite==='reps')ton+=(s.reps||0)*(s.charge||0);}});return {exId:it.exId,nom:it.nom,groupe:it.groupe,unite:it.unite,sets:sets};});
   var d=num(H.dureeMin);
@@ -2035,7 +2037,7 @@ function onField(e){
   if(t.dataset&&t.dataset.rf&&R){var s=R.items[+t.dataset.i]&&R.items[+t.dataset.i].sets[+t.dataset.j];if(s){s[t.dataset.rf]=t.value;saveDraft();updDistPh('r',+t.dataset.i,+t.dataset.j,s);}}
 }
 document.addEventListener('input',onField);
-document.addEventListener('change',function(e){if(e.target.tagName==='SELECT')onField(e);if(e.target.id==='st-import'&&e.target.files&&e.target.files[0]){readImport(e.target.files[0]);e.target.value='';}if(e.target.id==='cp-date'){S.cpDate=e.target.value||null;renderMain();}});
+document.addEventListener('change',function(e){if(e.target.tagName==='SELECT'||e.target.type==='date')onField(e);if(e.target.id==='st-import'&&e.target.files&&e.target.files[0]){readImport(e.target.files[0]);e.target.value='';}if(e.target.id==='cp-date'){S.cpDate=e.target.value||null;renderMain();}});
 document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;if(ui.sheet)closeSheet();else if(ui.screen==='composer'){C=null;closeScreen();}else if(ui.screen==='hedit'){H=null;closeScreen();}});
 document.addEventListener('visibilitychange',function(){
   if(document.visibilityState!=='visible'){if(CLOUD.url&&CLOUD.dirty)cloudPush(false);return;}
